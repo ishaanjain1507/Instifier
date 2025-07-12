@@ -1,25 +1,30 @@
+# ─────────────────────────────────────────────────────────────
+# Base image with just Python 3.10 and slim Debian
+# ─────────────────────────────────────────────────────────────
 FROM python:3.10-slim
 
-# Install OS dependencies and cleanup
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl wget gnupg unzip \
-    libnss3 libxss1 libasound2 libatk1.0-0 libatk-bridge2.0-0 \
-    libgtk-3-0 libgbm-dev libdrm2 libx11-xcb1 libxcb-dri3-0 \
- && rm -rf /var/lib/apt/lists/*
-
+# ─────────────────────────────────────────────────────────────
+# Project setup
+# ─────────────────────────────────────────────────────────────
 WORKDIR /app
 
+# Install Python deps first (for better layer‑caching)
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
+RUN pip install --upgrade pip \
+ && pip install --no-cache-dir -r requirements.txt
 
-# Install only Chromium
-RUN playwright install --with-deps chromium
+# ─────────────────────────────────────────────────────────────
+# Install Playwright Chromium + its libs in one go
+# (this pulls only the deps Playwright needs; no extra apt list)
+# ─────────────────────────────────────────────────────────────
+RUN python -m playwright install --with-deps chromium
 
-# Optional: Precompile .py files
-RUN python -m compileall .
-
+# ─────────────────────────────────────────────────────────────
+# Copy the rest of your source
+# ─────────────────────────────────────────────────────────────
 COPY . .
 
-EXPOSE 8000
-
+# ─────────────────────────────────────────────────────────────
+# Entrypoint
+# ─────────────────────────────────────────────────────────────
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
