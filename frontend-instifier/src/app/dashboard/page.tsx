@@ -2,41 +2,54 @@
 
 import { useEffect, useState } from 'react';
 
-export default function Dashboard() {
-  const [userEmail, setUserEmail] = useState('');
-  const [creators, setCreators] = useState<any[]>([]);
+export default function DashboardPage() {
+  const [email, setEmail] = useState<string>('');        // will hold real email
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  const base = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000';
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      window.location.href = '/auth/login';
-      return;
-    }
-    setUserEmail('user@example.com');
-
-    fetch(`${process.env.NEXT_PUBLIC_API_BASE}/creators/all`)
-      .then((res) => res.json())
-      .then(setCreators);
+    const fetchMe = async () => {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setErr('Not logged in');
+        setLoading(false);
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json() as { email: string };
+        setEmail(data.email);
+      } catch (e: any) {
+        console.error('Failed to fetch /auth/me:', e);
+        setErr('Unable to load user');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchMe();
   }, []);
+
+  if (loading) return <p className="p-8">Loading dashboard…</p>;
+  if (err)     return <p className="p-8 text-red-600">Error: {err}</p>;
 
   return (
     <main className="p-8">
-      <h1 className="text-3xl font-semibold mb-4">Dashboard</h1>
-      <p className="mb-6">Welcome, {userEmail}!</p>
+      <h1 className="text-2xl font-bold mb-4">Dashboard</h1>
+      <p className="mb-6">Welcome, <span className="font-medium">{email}</span>!</p>
 
-      <div className="mb-4">
-        <a href="/creators" className="bg-blue-500 text-white px-4 py-2 rounded">View All Creators</a>
+      <div className="space-x-4">
+        <a href="/creators" className="px-4 py-2 bg-blue-600 text-white rounded">
+          View All Creators
+        </a>
+        <a href="/cart" className="px-4 py-2 bg-green-600 text-white rounded">
+          My Cart
+        </a>
       </div>
-
-      <h2 className="text-xl font-semibold mb-2">All Creators</h2>
-      <ul className="space-y-2">
-        {creators.map((creator, i) => (
-          <li key={i} className="p-3 border rounded shadow">
-            <p className="font-bold">{creator.name}</p>
-            <p className="text-sm text-gray-600">{creator.category}</p>
-          </li>
-        ))}
-      </ul>
     </main>
   );
 }

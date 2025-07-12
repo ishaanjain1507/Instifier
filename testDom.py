@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from scraper.worker import InstagramScraper
+from scraper.scrape_profile import InstagramScraper
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger()

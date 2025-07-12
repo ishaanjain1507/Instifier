@@ -1,8 +1,8 @@
-from fastapi import APIRouter, HTTPException, Query, File, UploadFile
+from fastapi import APIRouter, HTTPException, Query, File, UploadFile, Path
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from database.mongo import creators_collection
-from scraper.worker import scrape_profile
+from scraper import scrape_profile
 from datetime import datetime, timezone
 from typing import Optional, List
 from io import BytesIO
@@ -45,7 +45,7 @@ async def filter_creators(
             query["scraped_at"] = {"$lt": last_scraped_before.isoformat()}
 
         projection = {
-            "_id": 0,
+            "_id": 1,
             "username": 1,
             "name": 1,
             "account_type": 1,
@@ -53,11 +53,17 @@ async def filter_creators(
             "engagement_rate": 1,
             "location": 1,
             "profile_url": 1,
-            "scraped_at": 1
+            "scraped_at": 1,
+            "price_2_story": 1,
+            "price_reel_story": 1
         }
 
-        results = creators_collection.find(query, projection).limit(limit)
-        return list(results)
+        cursor = creators_collection.find(query, projection).limit(limit)
+        results = []
+        async for doc in cursor:
+            doc["_id"] = str(doc["_id"])
+            results.append(doc)
+        return results
 
     except Exception:
         logger.exception("Error filtering creators")
@@ -101,7 +107,7 @@ async def scrape_creator(
                 "password": login_password
             }
 
-        existing = creators_collection.find_one({"username": username}, {"scraped_at": 1})
+        existing = await creators_collection.find_one({"username": username}, {"scraped_at": 1})
         if existing:
             try:
                 last_scraped = datetime.fromisoformat(existing.get("scraped_at"))
@@ -172,98 +178,20 @@ def parse_count(val):
         return 0
 
 # === Upload Excel and Scrape All ===
-@router.post("/upload-excel")
-async def upload_excel(file: UploadFile = File(...)):
-    import time
-    start_time = time.time()
 
-    if not file.filename.endswith((".xlsx", ".xls")):
-        raise HTTPException(status_code=400, detail="Only Excel files are supported.")
-
-    content = await file.read()
-
-    df = pd.read_excel(BytesIO(content), engine='openpyxl')
-    df.columns = [col.strip().lower() for col in df.columns]
-
-    required_columns = [
-        "username", "profile_link", "followers", "insights",
-        "avg reel views", "avg story views",
-        "price for reel+ story (inr)", "price of 2 story"
-    ]
-    for col in required_columns:
-        if col not in df.columns:
-            raise HTTPException(status_code=400, detail=f"Missing required column: {col}")
-
-    inserted_usernames = []
-    failed_usernames = []
-
-    tasks = []
-    for _, row in df.iterrows():
-        username = str(row["username"]).strip().lower()
-        existing = creators_collection.find_one({"username": username}, {"scraped_at": 1})
-        if existing:
-            try:
-                last_scraped = datetime.fromisoformat(existing["scraped_at"])
-                if (datetime.now(timezone.utc) - last_scraped).days < 1:
-                    continue
-            except:
-                pass
-        tasks.append((username, row))
-
-    async def process(username, row):
-        try:
-            logger.info(f"Scraping: {username}")
-            scraped = await scrape_profile(username)
-            if not scraped:
-                logger.warning(f"Failed to scrape {username}")
-                return (username, False)
-
-            scraped.update({
-                "profile_url": row["profile_link"],
-                "follower_count": parse_count(row["followers"]),
-                "insights": row["insights"],
-                "avg_reel_views": parse_count(row["avg reel views"]),
-                "avg_story_views": parse_count(row["avg story views"]),
-                "price_reel_story": parse_count(row["price for reel+ story (inr)"]),
-                "price_2_story": parse_count(row["price of 2 story"]),
-                "source": "excel+scraped",
-                "scraped_at": datetime.now(timezone.utc).isoformat()
-            })
-
-            creators_collection.update_one(
-                {"username": username},
-                {"$set": scraped},
-                upsert=True
-            )
-            logger.info(f"Inserted: {username}")
-            return (username, True)
-
-        except Exception as e:
-            logger.exception(f"Error processing {username}: {e}")
-            return (username, False)
-
-    results = await asyncio.gather(*[process(u, r) for u, r in tasks])
-    for username, success in results:
-        (inserted_usernames if success else failed_usernames).append(username)
-
-    return {
-        "message": f"{len(inserted_usernames)} profiles inserted/updated.",
-        "status": "success",
-        "inserted_usernames": inserted_usernames,
-        "failed_usernames": failed_usernames,
-        "total_time_seconds": round(time.time() - start_time, 2)
-    }
 
 # === Get Profile by Username ===
 @router.get("/profile/{username}", response_model=dict)
 async def get_creator_profile(username: str):
     try:
-        profile = creators_collection.find_one({"username": username}, {"_id": 0})
+        profile = creators_collection.find_one({"username": username}, {"_id": 1, "username":1, "profile_pic_url":1, "profile_url":1, "follower_count":1, "avg_reel_views":1, "avg_story_views":1, "price_2_story":1, "price_reel_story":1})
         if not profile:
             raise HTTPException(
                 status_code=404,
                 detail=f"Profile {username} not found in database"
             )
+        # convert id
+        profile["_id"] = str(profile.pop("_id"))
         return profile
     except HTTPException:
         raise
@@ -278,25 +206,54 @@ async def get_creator_profile(username: str):
             }
         )
 
-from bson import ObjectId
 
-@router.get("/all")  # becomes /creators/all via prefix
+@router.get("/all")
 async def get_all_creators():
     try:
-        # Use async to_list to fetch all documents
-        docs = await creators_collection.find().to_list(length=None)
-        creators = []
-        for doc in docs:
-            doc.pop("_id", None)  # Remove ObjectId
-            creators.append(doc)
-        return creators
+        cursor = creators_collection.find({}, {
+            "_id": 1,
+            "username": 1,
+            "profile_pic_url": 1,
+            "follower_count": 1,
+            "following_count": 1,
+            "avg_reel_views": 1,
+            "avg_story_views": 1,
+            "price_2_story": 1,
+            "price_reel_story": 1
+        })
+        docs = []
+        async for doc in cursor:              # if using Motor async
+            doc["_id"] = str(doc["_id"])
+            docs.append(doc)
+        return docs
     except Exception:
-        logger.exception("Error fetching all creators")
-        return JSONResponse(
-            status_code=500,
-            content={
-                "status": "error",
-                "message": "Internal server error while fetching all creators",
-                "traceback": traceback.format_exc(),
-            },
+        traceback.print_exc()
+        raise HTTPException(500, "Error fetching creators")
+
+
+@router.get("/profile/id/{creator_id}", response_model=dict)
+async def get_creator_by_id(creator_id: str = Path(...)):
+    try:
+        doc = await creators_collection.find_one(
+            {"_id": ObjectId(creator_id)},
+            {
+                "_id": 1,
+                "username": 1,
+                "profile_pic_url": 1,
+                "profile_url": 1,
+                "follower_count": 1,
+                "avg_reel_views": 1,
+                "avg_story_views": 1,
+                "price_2_story": 1,
+                "price_reel_story": 1,
+            }
         )
+        if not doc:
+            raise HTTPException(status_code=404, detail="Creator not found")
+        doc["_id"] = str(doc["_id"])
+        return doc
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Error fetching creator by ID")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
