@@ -9,7 +9,7 @@ from io import BytesIO
 import traceback
 import asyncio
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import logging
 import requests
 import os
@@ -812,3 +812,197 @@ async def admin_demote_user(
     except Exception as e:
         logger.error(f"Error demoting admin: {e}")
         raise HTTPException(status_code=500, detail="Error demoting admin")
+
+# === ENHANCED ORDER MANAGEMENT ENDPOINTS ===
+
+@router.get("/users/{user_id}/cart")
+async def admin_get_user_cart(
+    user_id: str,
+    admin: str = Depends(get_current_admin)
+):
+    """Get a specific user's cart (admin only)"""
+    try:
+        from database.mongo import carts_collection
+        
+        cart = await carts_collection.find_one({"user_id": user_id})
+        if not cart:
+            return {"user_id": user_id, "items": [], "total_items": 0}
+        
+        items = cart.get("items", [])
+        
+        # Separate shortlisted items from service items
+        shortlisted = [item for item in items if item.get("option") == "shortlist"]
+        services = [item for item in items if item.get("option") in ["2story", "reel+story"]]
+        
+        return {
+            "user_id": user_id,
+            "items": items,
+            "shortlisted": shortlisted,
+            "services": services,
+            "total_items": len(items),
+            "shortlisted_count": len(shortlisted),
+            "services_count": len(services)
+        }
+    except Exception as e:
+        logger.error(f"Error fetching user cart: {e}")
+        raise HTTPException(status_code=500, detail="Error fetching user cart")
+
+@router.put("/orders/{order_id}/status")
+async def admin_update_order_status(
+    order_id: str,
+    status_data: dict,
+    admin: str = Depends(get_current_admin)
+):
+    """Update order status"""
+    try:
+        new_status = status_data.get("status")
+        if not new_status:
+            raise HTTPException(status_code=400, detail="Status is required")
+        
+        valid_statuses = ["pending", "confirmed", "in_progress", "completed", "cancelled"]
+        if new_status not in valid_statuses:
+            raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
+        
+        # Update the order
+        result = await orders_collection.update_one(
+            {"_id": ObjectId(order_id)},
+            {
+                "$set": {
+                    "status": new_status,
+                    "updated_at": datetime.now(timezone.utc),
+                    "updated_by": admin
+                }
+            }
+        )
+        
+        if result.matched_count == 0:
+            raise HTTPException(status_code=404, detail="Order not found")
+        
+        return {
+            "message": "Order status updated successfully",
+            "order_id": order_id,
+            "new_status": new_status,
+            "updated_by": admin
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error updating order status: {e}")
+        raise HTTPException(status_code=500, detail="Error updating order status")
+
+@router.get("/analytics/overview")
+async def admin_get_analytics_overview(
+    admin: str = Depends(get_current_admin)
+):
+    """Get analytics overview for admin dashboard"""
+    try:
+        # Get counts
+        total_users = await users_collection.count_documents({})
+        total_creators = await creators_collection.count_documents({})
+        total_orders = await orders_collection.count_documents({})
+        
+        # Get revenue (assuming total_price field in orders)
+        revenue_pipeline = [
+            {"$group": {"_id": None, "total_revenue": {"$sum": "$total_price"}}}
+        ]
+        revenue_result = await orders_collection.aggregate(revenue_pipeline).to_list(1)
+        total_revenue = revenue_result[0]["total_revenue"] if revenue_result else 0
+        
+        # Get active users (logged in within last 30 days)
+        thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+        active_users = await users_collection.count_documents({
+            "last_login": {"$gte": thirty_days_ago}
+        })
+        
+        # Get pending orders
+        pending_orders = await orders_collection.count_documents({
+            "$or": [
+                {"status": "pending"},
+                {"status": {"$exists": False}}
+            ]
+        })
+        
+        return {
+            "total_users": total_users,
+            "total_creators": total_creators,
+            "total_orders": total_orders,
+            "total_revenue": total_revenue,
+            "active_users": active_users,
+            "pending_orders": pending_orders,
+            "generated_at": datetime.now(timezone.utc)
+        }
+    except Exception as e:
+        logger.error(f"Error fetching analytics: {e}")
+        raise HTTPException(status_code=500, detail="Error fetching analytics")
+
+@router.get("/orders/export")
+async def admin_export_orders(
+    format: str = Query("csv", description="Export format: csv or json"),
+    status: str = Query(None, description="Filter by status"),
+    start_date: str = Query(None, description="Start date (YYYY-MM-DD)"),
+    end_date: str = Query(None, description="End date (YYYY-MM-DD)"),
+    admin: str = Depends(get_current_admin)
+):
+    """Export orders data"""
+    try:
+        # Build query
+        query = {}
+        
+        if status:
+            query["status"] = status
+        
+        if start_date or end_date:
+            date_query = {}
+            if start_date:
+                date_query["$gte"] = datetime.fromisoformat(start_date)
+            if end_date:
+                date_query["$lte"] = datetime.fromisoformat(end_date)
+            query["created_at"] = date_query
+        
+        # Get orders
+        orders = await orders_collection.find(query).to_list(None)
+        
+        if format.lower() == "json":
+            # Convert ObjectId to string for JSON serialization
+            for order in orders:
+                order["_id"] = str(order["_id"])
+                if "created_at" in order:
+                    order["created_at"] = order["created_at"].isoformat()
+                if "updated_at" in order:
+                    order["updated_at"] = order["updated_at"].isoformat()
+            
+            return {"orders": orders, "count": len(orders)}
+        
+        else:  # CSV format
+            if not orders:
+                return {"message": "No orders found for export"}
+            
+            # Flatten orders for CSV
+            csv_data = []
+            for order in orders:
+                base_data = {
+                    "order_id": str(order["_id"]),
+                    "user_id": order.get("user_id", ""),
+                    "total_price": order.get("total_price", 0),
+                    "status": order.get("status", "pending"),
+                    "created_at": order.get("created_at", "").isoformat() if order.get("created_at") else "",
+                    "items_count": len(order.get("items", []))
+                }
+                
+                # Add item details
+                for i, item in enumerate(order.get("items", [])):
+                    item_data = base_data.copy()
+                    item_data.update({
+                        "item_number": i + 1,
+                        "creator_id": item.get("creator_id", ""),
+                        "creator_username": item.get("username", ""),
+                        "service_option": item.get("option", ""),
+                        "item_price": item.get("price", 0)
+                    })
+                    csv_data.append(item_data)
+            
+            return {"csv_data": csv_data, "count": len(csv_data)}
+            
+    except Exception as e:
+        logger.error(f"Error exporting orders: {e}")
+        raise HTTPException(status_code=500, detail="Error exporting orders")

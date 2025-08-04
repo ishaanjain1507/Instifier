@@ -1,24 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Order, CartItem } from '../../../types/admin';
+import { LoadingSpinner, ErrorDisplay, EmptyState } from '../../../components/admin/CommonComponents';
+import { OrderCard } from '../../../components/admin/OrderCard';
+import { OrderFilters } from '../../../components/admin/OrderFilters';
+import { OrderDetailsModal } from '../../../components/admin/OrderDetailsModal';
+import { createApiUrl } from '../../../utils/admin';
 import ConfirmationModal from '../../../components/ConfirmationModal';
 
-interface Order {
-  _id: string;
-  user_id: string;
-  total_price: number;
-  items: {
-    creator_id: string;
-    option: string;
-    username?: string;
-  }[];
-  created_at?: string;
-}
-
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [allOrders, setAllOrders] = useState<Order[]>([]);
+  const [filteredOrders, setFilteredOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [userCart, setUserCart] = useState<CartItem[]>([]);
   
   // Confirmation modal state
   const [confirmModal, setConfirmModal] = useState<{
@@ -33,28 +30,59 @@ export default function AdminOrdersPage() {
 
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-  useEffect(() => {
-    const fetchOrders = async () => {
+  const fetchOrders = async () => {
+    setLoading(true);
+    setError('');
+    
+    try {
       const token = localStorage.getItem('token');
-      try {
-        const res = await fetch(`${base}/admin/orders`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          setOrders(json);
-        } else {
-          setError(json.detail || 'Invalid response');
-        }
-      } catch {
-        setError('Error fetching orders');
-      } finally {
-        setLoading(false);
+      const res = await fetch(`${base}/admin/orders`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
-    };
+      
+      const json = await res.json();
+      if (Array.isArray(json)) {
+        setAllOrders(json);
+        setFilteredOrders(json);
+      } else {
+        setError(json.detail || 'Invalid response format');
+      }
+    } catch {
+      setError('Error fetching orders. Please check your connection.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  const fetchUserCart = async (userId: string) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${base}/admin/users/${userId}/cart`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      
+      if (res.ok) {
+        const cartData = await res.json();
+        setUserCart(cartData.items || []);
+      } else {
+        console.log('Could not fetch user cart');
+        setUserCart([]);
+      }
+    } catch {
+      console.log('Could not fetch user cart');
+      setUserCart([]);
+    }
+  };
+
+  useEffect(() => {
     fetchOrders();
   }, [base]);
 
@@ -77,11 +105,12 @@ export default function AdminOrdersPage() {
         return;
       }
 
-      const url = new URL(`${base}/admin/orders/${confirmModal.order._id}`);
-      url.searchParams.append('confirmation', 'CONFIRM_DELETE');
-      url.searchParams.append('reason', reason);
+      const url = createApiUrl(`${base}/admin/orders/${confirmModal.order._id}`, '', {
+        confirmation: 'CONFIRM_DELETE',
+        reason: reason
+      });
 
-      const res = await fetch(url.toString(), {
+      const res = await fetch(url, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -89,7 +118,9 @@ export default function AdminOrdersPage() {
       });
 
       if (res.ok) {
-        setOrders(prev => prev.filter(o => o._id !== confirmModal.order!._id));
+        // Remove from both arrays
+        setAllOrders(prev => prev.filter(o => o._id !== confirmModal.order!._id));
+        setFilteredOrders(prev => prev.filter(o => o._id !== confirmModal.order!._id));
         setConfirmModal({ isOpen: false, type: '', order: null });
         alert('Order deleted successfully');
       } else {
@@ -101,78 +132,113 @@ export default function AdminOrdersPage() {
     }
   };
 
-  if (loading) return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
-      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
-        <span className="text-blue-700 animate-pulse text-lg font-semibold">Loading…</span>
-      </div>
-    </main>
-  );
-  if (error) return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
-      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
-        <span className="text-red-600 text-lg font-semibold">{error}</span>
-      </div>
-    </main>
-  );
+  const handleStatusChange = async (orderId: string, newStatus: string) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${base}/admin/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: newStatus }),
+      });
+
+      if (res.ok) {
+        // Update both arrays
+        const updateOrder = (orders: Order[]) =>
+          orders.map(order =>
+            order._id === orderId ? { ...order, status: newStatus as any } : order
+          );
+        
+        setAllOrders(updateOrder);
+        setFilteredOrders(updateOrder);
+        
+        // Update selected order if it's the same
+        if (selectedOrder && selectedOrder._id === orderId) {
+          setSelectedOrder({ ...selectedOrder, status: newStatus as any });
+        }
+      } else {
+        alert('Failed to update order status');
+      }
+    } catch {
+      alert('Error updating order status');
+    }
+  };
+
+  const handleViewDetails = async (order: Order) => {
+    setSelectedOrder(order);
+    await fetchUserCart(order.user_id);
+  };
+
+  if (loading) return <LoadingSpinner message="Loading orders..." />;
+  if (error) return <ErrorDisplay message={error} onRetry={fetchOrders} />;
 
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100 p-4">
-      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-4xl w-full">
-        <h1 className="text-3xl md:text-4xl font-extrabold mb-8 text-blue-900 tracking-tight drop-shadow-sm text-center">Admin: View Orders</h1>
-        {orders.length === 0 ? (
-          <p className="text-center text-lg text-gray-700">No orders found.</p>
-        ) : (
-          <ul className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {orders.map((o) => (
-              <li key={o._id} className="bg-gray-50 rounded-xl shadow p-6 flex flex-col gap-2">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="font-medium text-blue-800">User: {o.user_id}</span>
-                  <span className="text-green-700 font-bold">₹{o.total_price}</span>
-                </div>
-                <div className="text-sm text-gray-500 mb-2">
-                  {o.created_at && new Date(o.created_at).toLocaleString()}
-                </div>
-                <ul className="ml-2 list-disc text-sm mb-3">
-                  {o.items.map((item, i) => (
-                    <li key={i} className="mb-1">
-                      Creator: <a
-                        href={`https://instagram.com/${item.username || item.creator_id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-bold text-blue-700 hover:underline"
-                      >{item.username || item.creator_id}</a> <span className="text-gray-600">({item.option})</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex justify-end">
-                  <button
-                    onClick={() => handleDelete(o)}
-                    className="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors text-sm font-medium"
-                  >
-                    Delete Order
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+    <main className="min-h-screen bg-gradient-to-br from-blue-50 to-cyan-100 p-4">
+      <div className="max-w-7xl mx-auto">
+        <h1 className="text-3xl md:text-4xl font-extrabold mb-8 text-blue-900 tracking-tight drop-shadow-sm text-center">
+          Order Management
+        </h1>
 
-      {/* Confirmation Modal */}
-      <ConfirmationModal
-        isOpen={confirmModal.isOpen}
-        onClose={() => setConfirmModal({ isOpen: false, type: '', order: null })}
-        onConfirm={confirmDelete}
-        title="Delete Order"
-        message={
-          confirmModal.order
-            ? `Are you sure you want to delete order for user "${confirmModal.order.user_id}" worth ₹${confirmModal.order.total_price}? This action cannot be undone.`
-            : ''
-        }
-        requireTyping="CONFIRM_DELETE"
-        type="danger"
-      />
+        {/* Filters */}
+        <OrderFilters
+          orders={allOrders}
+          onFilterChange={setFilteredOrders}
+          onRefresh={fetchOrders}
+        />
+
+        {/* Orders Grid */}
+        {filteredOrders.length === 0 ? (
+          <EmptyState
+            title="No orders found"
+            description="No orders match your current filters, or no orders have been placed yet."
+            action={{
+              label: "Refresh",
+              onClick: fetchOrders
+            }}
+          />
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+            {filteredOrders.map((order) => (
+              <OrderCard
+                key={order._id}
+                order={order}
+                onDelete={handleDelete}
+                onStatusChange={handleStatusChange}
+                onViewDetails={handleViewDetails}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Order Details Modal */}
+        <OrderDetailsModal
+          isOpen={!!selectedOrder}
+          order={selectedOrder}
+          userCart={userCart}
+          onClose={() => {
+            setSelectedOrder(null);
+            setUserCart([]);
+          }}
+          onUpdateStatus={handleStatusChange}
+        />
+
+        {/* Confirmation Modal */}
+        <ConfirmationModal
+          isOpen={confirmModal.isOpen}
+          onClose={() => setConfirmModal({ isOpen: false, type: '', order: null })}
+          onConfirm={confirmDelete}
+          title="Delete Order"
+          message={
+            confirmModal.order
+              ? `Are you sure you want to delete order for user "${confirmModal.order.user_id}" worth ₹${confirmModal.order.total_price}? This action cannot be undone.`
+              : ''
+          }
+          requireTyping="CONFIRM_DELETE"
+          type="danger"
+        />
+      </div>
     </main>
   );
 }
