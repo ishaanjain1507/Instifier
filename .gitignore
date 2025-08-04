@@ -2,6 +2,8 @@
 */__pycache__
 __pycache__
 .env
+.env.local
+.env.prod.local
 static/
 .vscode
 
@@ -13,3 +15,19 @@ session.json
 testDom.py
 postman.py
 mongo.txt
+
+# Production files
+ssl/
+logs/
+.DS_Store
+*.log
+
+# Docker
+.dockerignore
+
+# Frontend
+frontend-instifier/.next/
+frontend-instifier/out/
+frontend-instifier/build/
+frontend-instifier/dist/
+frontend-instifier/node_modules/
