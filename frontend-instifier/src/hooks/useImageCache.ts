@@ -17,10 +17,12 @@ export function useImageCache<T extends { _id: string; profile_pic_url?: string 
     const m: Record<string, string> = {}
 
     for (const it of items) {
-      if (!it.profile_pic_url) continue
-      m[it._id] = `${base}/images/image-cache`
-        + `?creator_id=${it._id}`
-        + `&url=${encodeURIComponent(it.profile_pic_url)}`
+      // Only add to image map if profile_pic_url exists and is not empty
+      if (it.profile_pic_url && it.profile_pic_url.trim() !== '') {
+        m[it._id] = `${base}/images/image-cache`
+          + `?creator_id=${it._id}`
+          + `&url=${encodeURIComponent(it.profile_pic_url)}`
+      }
     }
 
     setImageMap(m)

@@ -3,3 +3,13 @@
 __pycache__
 .env
 static/
+.vscode
+
+# Debug and test files
+debug/
+session.json
+*.csv
+*.lnk
+testDom.py
+postman.py
+mongo.txt

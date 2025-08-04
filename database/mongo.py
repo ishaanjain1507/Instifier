@@ -13,7 +13,9 @@ creators_collection = db["creators"]
 users_collection = db["users"]
 carts_collection = db["cart"]
 orders_collection = db["orders"]
-metrics_collection = db["post_metrics"]       
+metrics_collection = db["post_metrics"]      
+snapshots_collection = db["snapshots"]
+
 
 async def _ensure_indexes():
     await metrics_collection.create_index(

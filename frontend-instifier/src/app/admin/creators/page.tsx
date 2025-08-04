@@ -79,21 +79,40 @@ export default function AdminCreatorsPage() {
     }
   }
 
-  if (loading) return <p className="p-4">Loading…</p>
-  if (error) return <p className="p-4 text-red-600">{error}</p>
-  if (!Array.isArray(creators))
-    return <p className="p-4 text-red-600">Unexpected response format</p>
-
+  if (loading) return (
+  <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+    <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+      <span className="text-blue-700 animate-pulse text-lg font-semibold">Loading…</span>
+    </div>
+  </main>
+);
+if (error) return (
+  <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+    <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+      <span className="text-red-600 text-lg font-semibold">{error}</span>
+    </div>
+  </main>
+);
+if (!Array.isArray(creators))
   return (
-    <main className="p-6">
-      <h1 className="text-2xl font-bold mb-4">Admin: Manage Creators</h1>
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+        <span className="text-red-600 text-lg font-semibold">Unexpected response format</span>
+      </div>
+    </main>
+  );
 
-      <div className="mb-6">
+return (
+  <main className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100 p-4">
+    <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-4xl w-full">
+      <h1 className="text-3xl md:text-4xl font-extrabold mb-8 text-blue-900 tracking-tight drop-shadow-sm text-center">Admin: Manage Creators</h1>
+
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8 gap-4">
         <button
           onClick={() => fileInputRef.current?.click()}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
+          className="px-6 py-3 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-semibold shadow hover:from-blue-700 hover:to-cyan-600 transition-all"
         >
-          Choose File (Excel)
+          Upload Creators (Excel)
         </button>
         <input
           type="file"
@@ -104,28 +123,34 @@ export default function AdminCreatorsPage() {
         />
       </div>
 
-      <ul className="divide-y">
+      <ul className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {creators.map(c => (
-          <li key={c._id} className="py-4 flex items-center space-x-4">
+          <li key={c._id} className="bg-gray-50 rounded-xl shadow p-6 flex items-center gap-5">
             <img
-              src={imageMap[c._id] ?? 'https://via.placeholder.com/48'}
+              src={imageMap[c._id] ?? 'https://via.placeholder.com/64'}
               alt={c.username}
-              className="w-12 h-12 rounded-full flex-shrink-0"
+              className="w-16 h-16 rounded-full border-2 border-blue-200 shadow"
               onError={e => {
-                e.currentTarget.src = 'https://via.placeholder.com/48'
+                e.currentTarget.src = 'https://via.placeholder.com/64'
               }}
             />
-
             <div className="flex-1">
               <div className="flex justify-between items-center">
-                <span className="font-medium">{c.username}</span>
+                <a
+                  href={`https://instagram.com/${c.username}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-lg text-blue-700 hover:underline"
+                >
+                  {c.username}
+                </a>
                 <span className="text-sm text-gray-500">
-                  Followers: {c.follower_count.toLocaleString()}
+                  Followers: {(c.follower_count || 0).toLocaleString()}
                 </span>
               </div>
-              <div className="flex gap-4 mt-2">
+              <div className="flex flex-col md:flex-row gap-4 mt-3">
                 <label className="flex items-center gap-2">
-                  2 Story ₹
+                  <span className="font-semibold text-blue-800">2 Story ₹</span>
                   <input
                     type="number"
                     defaultValue={c.price_2_story || 0}
@@ -134,11 +159,11 @@ export default function AdminCreatorsPage() {
                         price_2_story: Number(e.target.value),
                       })
                     }
-                    className="border px-2 py-1 rounded w-24"
+                    className="border px-2 py-1 rounded w-24 focus:ring-2 focus:ring-blue-400"
                   />
                 </label>
                 <label className="flex items-center gap-2">
-                  Reel + Story ₹
+                  <span className="font-semibold text-cyan-800">Reel + Story ₹</span>
                   <input
                     type="number"
                     defaultValue={c.price_reel_story || 0}
@@ -147,7 +172,7 @@ export default function AdminCreatorsPage() {
                         price_reel_story: Number(e.target.value),
                       })
                     }
-                    className="border px-2 py-1 rounded w-32"
+                    className="border px-2 py-1 rounded w-32 focus:ring-2 focus:ring-cyan-400"
                   />
                 </label>
               </div>
@@ -155,6 +180,7 @@ export default function AdminCreatorsPage() {
           </li>
         ))}
       </ul>
-    </main>
-  )
+    </div>
+  </main>
+);
 }

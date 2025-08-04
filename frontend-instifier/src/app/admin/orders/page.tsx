@@ -45,35 +45,55 @@ export default function AdminOrdersPage() {
     fetchOrders();
   }, [base]);
 
-  if (loading) return <p className="p-4">Loading...</p>;
-  if (error) return <p className="p-4 text-red-600">{error}</p>;
+  if (loading) return (
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+        <span className="text-blue-700 animate-pulse text-lg font-semibold">Loading…</span>
+      </div>
+    </main>
+  );
+  if (error) return (
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+        <span className="text-red-600 text-lg font-semibold">{error}</span>
+      </div>
+    </main>
+  );
 
   return (
-    <main className="p-6">
-      <h1 className="text-2xl font-bold mb-6">Admin: View Orders</h1>
-
-      {orders.length === 0 ? (
-        <p>No orders found.</p>
-      ) : (
-        <ul className="space-y-4">
-          {orders.map((o) => (
-            <li key={o._id} className="border p-4 rounded">
-              <p className="font-medium">User: {o.user_id}</p>
-              <p>Total: ₹{o.total_price}</p>
-              <p className="text-sm text-gray-500">
-                {o.created_at && new Date(o.created_at).toLocaleString()}
-              </p>
-              <ul className="mt-2 ml-4 list-disc text-sm">
-                {o.items.map((item, i) => (
-                  <li key={i}>
-                    Creator: {item.creator_id} ({item.option})
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
+    <main className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100 p-4">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-4xl w-full">
+        <h1 className="text-3xl md:text-4xl font-extrabold mb-8 text-blue-900 tracking-tight drop-shadow-sm text-center">Admin: View Orders</h1>
+        {orders.length === 0 ? (
+          <p className="text-center text-lg text-gray-700">No orders found.</p>
+        ) : (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            {orders.map((o) => (
+              <li key={o._id} className="bg-gray-50 rounded-xl shadow p-6 flex flex-col gap-2">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="font-medium text-blue-800">User: {o.user_id}</span>
+                  <span className="text-green-700 font-bold">₹{o.total_price}</span>
+                </div>
+                <div className="text-sm text-gray-500 mb-2">
+                  {o.created_at && new Date(o.created_at).toLocaleString()}
+                </div>
+                <ul className="ml-2 list-disc text-sm">
+                  {o.items.map((item, i) => (
+                    <li key={i} className="mb-1">
+                      Creator: <a
+                        href={`https://instagram.com/${item.username || item.creator_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-blue-700 hover:underline"
+                      >{item.username || item.creator_id}</a> <span className="text-gray-600">({item.option})</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </main>
   );
 }

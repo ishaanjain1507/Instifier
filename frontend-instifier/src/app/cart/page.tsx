@@ -93,68 +93,79 @@ export default function CartPage() {
     });
   };
 
-  if (loading) return <p className="p-8">Loading…</p>;
-  if (error)   return <p className="p-8 text-red-600">{error}</p>;
+  if (loading) return (
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+        <span className="text-blue-700 animate-pulse text-lg font-semibold">Loading…</span>
+      </div>
+    </main>
+  );
+  if (error) return (
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-md w-full text-center">
+        <span className="text-red-600 text-lg font-semibold">{error}</span>
+      </div>
+    </main>
+  );
 
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-bold mb-6">My Cart</h1>
-
-      {items.length === 0 ? (
-        <p>
-          Your cart is empty.{' '}
-          <Link href="/creators" className="text-blue-600 underline">
-            Browse creators
-          </Link>
-        </p>
-      ) : (
-        <>
-          <ul className="divide-y">
-            {items.map((item) => {
-              const c = creators.find((c) => c._id === item.creator_id);
-              if (!c) return null;
-              const price = item.option === '2story'
-                ? (c.price_2_story ?? 0)
-                : (c.price_reel_story ?? 0);
-
-              return (
-                <li key={c._id} className="py-4 flex items-center space-x-4">
-                  <img
-                    src={imageMap[c._id] ?? 'https://via.placeholder.com/48'}
-                    alt={c.username}
-                    className="w-12 h-12 rounded-full"
-                    onError={(e) =>
-                      ((e.target as HTMLImageElement).src = 'https://via.placeholder.com/48')
-                    }
-                  />
-                  <div className="flex-1">
-                    <a
-                      href={c.profile_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-lg"
-                    >
-                      {c.username}
-                    </a>
-                    <div className="text-sm text-gray-600">
-                      Option: <strong>{item.option}</strong> • ₹{price}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => remove(c._id)}
-                    className="bg-red-500 text-white px-3 py-1 rounded"
-                  >
-                    Remove
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="mt-6 text-lg font-medium">
-            Total: ₹{total.toLocaleString()}
+    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
+      <div className="bg-white/80 rounded-2xl shadow-xl px-8 py-10 max-w-2xl w-full">
+        <h1 className="text-3xl md:text-4xl font-extrabold mb-6 text-blue-900 tracking-tight drop-shadow-sm text-center">My Cart</h1>
+        {items.length === 0 ? (
+          <div className="text-center text-lg text-gray-700">
+            <p>Your cart is empty.</p>
+            <Link href="/creators" className="inline-block mt-4 px-6 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-semibold shadow hover:from-blue-700 hover:to-cyan-600 transition-all">Browse creators</Link>
           </div>
-        </>
-      )}
+        ) : (
+          <>
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+              {items.map((item) => {
+                const c = creators.find((c) => c._id === item.creator_id);
+                if (!c) return null;
+                const price = item.option === '2story'
+                  ? (c.price_2_story ?? 0)
+                  : (c.price_reel_story ?? 0);
+
+                return (
+                  <li key={c._id} className="bg-gray-50 rounded-xl shadow p-5 flex items-center gap-4">
+                    <img
+                      src={imageMap[c._id] ?? 'https://via.placeholder.com/64'}
+                      alt={c.username}
+                      className="w-16 h-16 rounded-full border-2 border-blue-200 shadow"
+                      onError={(e) =>
+                        ((e.target as HTMLImageElement).src = 'https://via.placeholder.com/64')
+                      }
+                    />
+                    <div className="flex-1">
+                      <a
+                        href={`https://instagram.com/${c.username}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-lg text-blue-700 hover:underline"
+                      >
+                        {c.username}
+                      </a>
+                      <div className="text-sm text-gray-600 mt-1">
+                        Option: <span className="font-semibold text-blue-800">{item.option}</span> • <span className="font-semibold text-green-700">₹{price}</span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => remove(c._id)}
+                      className="transition-all duration-150 px-4 py-2 rounded-lg font-semibold text-white shadow bg-gradient-to-r from-red-500 to-pink-500 hover:from-red-600 hover:to-pink-600 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-10 text-xl font-bold text-right text-blue-900">
+              Total: <span className="text-green-700">₹{total.toLocaleString()}</span>
+            </div>
+          </>
+        )}
+      </div>
     </main>
   );
 }

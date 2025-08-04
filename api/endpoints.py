@@ -126,9 +126,12 @@ async def scrape_creator(
                 "status": "failed"
             }
 
+        live_doc = result.copy()
+        live_doc.pop("posts", None)
+
         creators_collection.update_one(
             {"username": username},
-            {"$set": result},
+            {"$set": live_doc},
             upsert=True
         )
 
