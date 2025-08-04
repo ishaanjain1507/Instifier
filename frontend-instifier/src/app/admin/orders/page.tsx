@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import ConfirmationModal from '../../../components/ConfirmationModal';
 
 interface Order {
   _id: string;
@@ -9,6 +10,7 @@ interface Order {
   items: {
     creator_id: string;
     option: string;
+    username?: string;
   }[];
   created_at?: string;
 }
@@ -17,6 +19,17 @@ export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  
+  // Confirmation modal state
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    order: Order | null;
+    type: string;
+  }>({
+    isOpen: false,
+    order: null,
+    type: ''
+  });
 
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -35,7 +48,7 @@ export default function AdminOrdersPage() {
         } else {
           setError(json.detail || 'Invalid response');
         }
-      } catch (err) {
+      } catch {
         setError('Error fetching orders');
       } finally {
         setLoading(false);
@@ -44,6 +57,49 @@ export default function AdminOrdersPage() {
 
     fetchOrders();
   }, [base]);
+
+  const handleDelete = async (order: Order) => {
+    setConfirmModal({
+      isOpen: true,
+      type: 'delete',
+      order: order
+    });
+  };
+
+  const confirmDelete = async () => {
+    if (!confirmModal.order) return;
+
+    try {
+      const token = localStorage.getItem('token');
+      const reason = prompt('Please provide a reason for deleting this order:');
+      if (!reason) {
+        alert('Deletion cancelled: Reason is required');
+        return;
+      }
+
+      const url = new URL(`${base}/admin/orders/${confirmModal.order._id}`);
+      url.searchParams.append('confirmation', 'CONFIRM_DELETE');
+      url.searchParams.append('reason', reason);
+
+      const res = await fetch(url.toString(), {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (res.ok) {
+        setOrders(prev => prev.filter(o => o._id !== confirmModal.order!._id));
+        setConfirmModal({ isOpen: false, type: '', order: null });
+        alert('Order deleted successfully');
+      } else {
+        const errorData = await res.json();
+        alert(`Failed to delete order: ${errorData.detail || 'Unknown error'}`);
+      }
+    } catch {
+      alert('Error deleting order');
+    }
+  };
 
   if (loading) return (
     <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-cyan-100">
@@ -77,7 +133,7 @@ export default function AdminOrdersPage() {
                 <div className="text-sm text-gray-500 mb-2">
                   {o.created_at && new Date(o.created_at).toLocaleString()}
                 </div>
-                <ul className="ml-2 list-disc text-sm">
+                <ul className="ml-2 list-disc text-sm mb-3">
                   {o.items.map((item, i) => (
                     <li key={i} className="mb-1">
                       Creator: <a
@@ -89,11 +145,34 @@ export default function AdminOrdersPage() {
                     </li>
                   ))}
                 </ul>
+                <div className="flex justify-end">
+                  <button
+                    onClick={() => handleDelete(o)}
+                    className="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors text-sm font-medium"
+                  >
+                    Delete Order
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         )}
       </div>
+
+      {/* Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={confirmModal.isOpen}
+        onClose={() => setConfirmModal({ isOpen: false, type: '', order: null })}
+        onConfirm={confirmDelete}
+        title="Delete Order"
+        message={
+          confirmModal.order
+            ? `Are you sure you want to delete order for user "${confirmModal.order.user_id}" worth ₹${confirmModal.order.total_price}? This action cannot be undone.`
+            : ''
+        }
+        requireTyping="CONFIRM_DELETE"
+        type="danger"
+      />
     </main>
   );
 }

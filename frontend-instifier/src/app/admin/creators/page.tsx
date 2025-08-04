@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { useImageCache } from '@/hooks/useImageCache'
+import ConfirmationModal from '../../../components/ConfirmationModal'
 
 interface Creator {
   _id: string
@@ -17,6 +18,20 @@ export default function AdminCreatorsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  
+  // Confirmation modal state
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    creator: Creator | null;
+    type: string;
+    requiredText: string;
+  }>({
+    isOpen: false,
+    creator: null,
+    type: '',
+    requiredText: ''
+  })
+  
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
   const imageMap = useImageCache(creators)
@@ -56,6 +71,43 @@ export default function AdminCreatorsPage() {
       )
     } else {
       alert('Failed to update')
+    }
+  }
+
+  const handleDelete = async (creator: Creator) => {
+    setConfirmModal({
+      isOpen: true,
+      type: 'delete',
+      creator: creator,
+      requiredText: 'CONFIRM_DELETE'
+    })
+  }
+
+  const confirmDelete = async () => {
+    if (!confirmModal.creator) return
+
+    try {
+      const token = localStorage.getItem('token')
+      const url = new URL(`${base}/admin/creators/${confirmModal.creator._id}`)
+      url.searchParams.append('confirmation', 'CONFIRM_DELETE')
+
+      const res = await fetch(url.toString(), {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      if (res.ok) {
+        setCreators(prev => prev.filter(c => c._id !== confirmModal.creator!._id))
+        setConfirmModal({ isOpen: false, type: '', creator: null, requiredText: '' })
+        alert('Creator deleted successfully')
+      } else {
+        const errorData = await res.json()
+        alert(`Failed to delete creator: ${errorData.detail || 'Unknown error'}`)
+      }
+    } catch {
+      alert('Error deleting creator')
     }
   }
 
@@ -175,12 +227,33 @@ return (
                     className="border px-2 py-1 rounded w-32 focus:ring-2 focus:ring-cyan-400"
                   />
                 </label>
+                <button
+                  onClick={() => handleDelete(c)}
+                  className="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors text-sm font-medium"
+                >
+                  Delete
+                </button>
               </div>
             </div>
           </li>
         ))}
       </ul>
     </div>
+
+    {/* Confirmation Modal */}
+    <ConfirmationModal
+      isOpen={confirmModal.isOpen}
+      onClose={() => setConfirmModal({ isOpen: false, type: '', creator: null, requiredText: '' })}
+      onConfirm={confirmDelete}
+      title="Delete Creator"
+      message={
+        confirmModal.creator
+          ? `Are you sure you want to delete creator "${confirmModal.creator.username}"? This action cannot be undone.`
+          : ''
+      }
+      requireTyping="CONFIRM_DELETE"
+      type="danger"
+    />
   </main>
 );
 }

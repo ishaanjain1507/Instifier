@@ -462,3 +462,353 @@ async def update_notification_settings(
     except Exception as e:
         logger.error(f"Error updating notification settings: {e}")
         raise HTTPException(500, detail=f"Failed to update settings: {str(e)}")
+
+# === USER MANAGEMENT ENDPOINTS ===
+
+@router.get("/users", response_model=List[dict])
+async def admin_list_users(admin: str = Depends(get_current_admin)):
+    """Get all users with pagination"""
+    try:
+        cursor = users_collection.find({}, {"password": 0})  # Exclude password field
+        users = []
+        async for user in cursor:
+            user["_id"] = str(user["_id"])
+            # Add last login info if available
+            user["last_login"] = user.get("last_login", "Never")
+            users.append(user)
+        return users
+    except Exception as e:
+        logger.error(f"Error fetching users: {e}")
+        raise HTTPException(status_code=500, detail="Error fetching users")
+
+@router.delete("/users/{user_id}")
+async def admin_delete_user(
+    user_id: str,
+    confirmation: str = Query(..., description="Must be 'CONFIRM_DELETE' to proceed"),
+    admin: str = Depends(get_current_admin)
+):
+    """Delete a user account (requires confirmation)"""
+    if confirmation != "CONFIRM_DELETE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_DELETE'")
+    
+    try:
+        # Check if user exists
+        user = await users_collection.find_one({"_id": ObjectId(user_id)})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        # Prevent deletion of admin users without extra confirmation
+        if user.get("is_admin", False):
+            raise HTTPException(
+                status_code=403, 
+                detail="Cannot delete admin users. Use /admin/users/demote-admin first"
+            )
+        
+        # Delete user's cart and orders
+        await carts_collection.delete_many({"user_id": user["email"]})
+        orders_result = await orders_collection.delete_many({"user_email": user["email"]})
+        
+        # Delete the user
+        result = await users_collection.delete_one({"_id": ObjectId(user_id)})
+        
+        return {
+            "message": "User deleted successfully",
+            "deleted_user": user["email"],
+            "cleanup": {
+                "orders_deleted": orders_result.deleted_count,
+                "cart_cleared": True
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting user: {e}")
+        raise HTTPException(status_code=500, detail="Error deleting user")
+
+@router.put("/users/{user_id}/ban")
+async def admin_ban_user(
+    user_id: str,
+    ban_reason: str = Query(..., description="Reason for banning"),
+    admin: str = Depends(get_current_admin)
+):
+    """Ban a user (soft delete - prevents login but preserves data)"""
+    try:
+        # Check if user exists
+        user = await users_collection.find_one({"_id": ObjectId(user_id)})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        # Prevent banning admin users
+        if user.get("is_admin", False):
+            raise HTTPException(status_code=403, detail="Cannot ban admin users")
+        
+        # Update user with ban status
+        result = await users_collection.update_one(
+            {"_id": ObjectId(user_id)},
+            {
+                "$set": {
+                    "is_banned": True,
+                    "ban_reason": ban_reason,
+                    "banned_at": datetime.now(timezone.utc),
+                    "banned_by": admin
+                }
+            }
+        )
+        
+        return {
+            "message": "User banned successfully",
+            "banned_user": user["email"],
+            "ban_reason": ban_reason
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error banning user: {e}")
+        raise HTTPException(status_code=500, detail="Error banning user")
+
+@router.put("/users/{user_id}/unban")
+async def admin_unban_user(
+    user_id: str,
+    admin: str = Depends(get_current_admin)
+):
+    """Unban a user"""
+    try:
+        result = await users_collection.update_one(
+            {"_id": ObjectId(user_id)},
+            {
+                "$unset": {
+                    "is_banned": "",
+                    "ban_reason": "",
+                    "banned_at": "",
+                    "banned_by": ""
+                }
+            }
+        )
+        
+        if result.matched_count == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        return {"message": "User unbanned successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error unbanning user: {e}")
+        raise HTTPException(status_code=500, detail="Error unbanning user")
+
+# === CREATOR MANAGEMENT ENDPOINTS (with confirmations) ===
+
+@router.delete("/creators/{creator_id}")
+async def admin_delete_creator(
+    creator_id: str,
+    confirmation: str = Query(..., description="Must be 'CONFIRM_DELETE' to proceed"),
+    admin: str = Depends(get_current_admin)
+):
+    """Delete a creator (requires confirmation)"""
+    if confirmation != "CONFIRM_DELETE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_DELETE'")
+    
+    try:
+        # Check if creator exists
+        creator = await creators_collection.find_one({"_id": ObjectId(creator_id)})
+        if not creator:
+            raise HTTPException(status_code=404, detail="Creator not found")
+        
+        # Remove creator from all carts
+        await carts_collection.update_many(
+            {},
+            {"$pull": {"items": {"creator_id": creator_id}}}
+        )
+        
+        # Delete the creator
+        result = await creators_collection.delete_one({"_id": ObjectId(creator_id)})
+        
+        return {
+            "message": "Creator deleted successfully",
+            "deleted_creator": creator.get("username", "Unknown"),
+            "cleanup": "Removed from all user carts"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting creator: {e}")
+        raise HTTPException(status_code=500, detail="Error deleting creator")
+
+# === ORDER MANAGEMENT ENDPOINTS ===
+
+@router.delete("/orders/{order_id}")
+async def admin_delete_order(
+    order_id: str,
+    confirmation: str = Query(..., description="Must be 'CONFIRM_DELETE' to proceed"),
+    reason: str = Query(..., description="Reason for deletion"),
+    admin: str = Depends(get_current_admin)
+):
+    """Delete an order (requires confirmation and reason)"""
+    if confirmation != "CONFIRM_DELETE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_DELETE'")
+    
+    try:
+        # Check if order exists
+        order = await orders_collection.find_one({"_id": ObjectId(order_id)})
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found")
+        
+        # Log the deletion before removing
+        deletion_log = {
+            "order_id": order_id,
+            "deleted_by": admin,
+            "deleted_at": datetime.now(timezone.utc),
+            "deletion_reason": reason,
+            "original_order": order
+        }
+        
+        # Store deletion log (you might want to create a separate collection for this)
+        logger.info(f"Order deletion: {deletion_log}")
+        
+        # Delete the order
+        result = await orders_collection.delete_one({"_id": ObjectId(order_id)})
+        
+        return {
+            "message": "Order deleted successfully",
+            "deleted_order_id": order_id,
+            "reason": reason,
+            "note": "Deletion has been logged for audit purposes"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting order: {e}")
+        raise HTTPException(status_code=500, detail="Error deleting order")
+
+# === BULK OPERATIONS (with extra protection) ===
+
+@router.post("/bulk-delete-users")
+async def admin_bulk_delete_users(
+    user_ids: List[str],
+    confirmation: str = Query(..., description="Must be 'CONFIRM_BULK_DELETE' to proceed"),
+    admin: str = Depends(get_current_admin)
+):
+    """Bulk delete multiple users (requires special confirmation)"""
+    if confirmation != "CONFIRM_BULK_DELETE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_BULK_DELETE'")
+    
+    if len(user_ids) > 50:  # Limit bulk operations
+        raise HTTPException(status_code=400, detail="Cannot delete more than 50 users at once")
+    
+    try:
+        deleted_users = []
+        errors = []
+        
+        for user_id in user_ids:
+            try:
+                # Check if user exists and is not admin
+                user = await users_collection.find_one({"_id": ObjectId(user_id)})
+                if not user:
+                    errors.append(f"User {user_id} not found")
+                    continue
+                
+                if user.get("is_admin", False):
+                    errors.append(f"Cannot delete admin user: {user['email']}")
+                    continue
+                
+                # Delete user's related data
+                await carts_collection.delete_many({"user_id": user["email"]})
+                await orders_collection.delete_many({"user_email": user["email"]})
+                
+                # Delete the user
+                await users_collection.delete_one({"_id": ObjectId(user_id)})
+                deleted_users.append(user["email"])
+                
+            except Exception as e:
+                errors.append(f"Error deleting user {user_id}: {str(e)}")
+        
+        return {
+            "message": f"Bulk deletion completed",
+            "deleted_users": deleted_users,
+            "deleted_count": len(deleted_users),
+            "errors": errors,
+            "total_processed": len(user_ids)
+        }
+    except Exception as e:
+        logger.error(f"Error in bulk delete users: {e}")
+        raise HTTPException(status_code=500, detail="Error in bulk deletion")
+
+# === ADMIN ROLE MANAGEMENT ===
+
+@router.post("/users/{user_id}/promote-admin")
+async def admin_promote_user(
+    user_id: str,
+    confirmation: str = Query(..., description="Must be 'CONFIRM_PROMOTE' to proceed"),
+    admin: str = Depends(get_current_admin)
+):
+    """Promote user to admin (requires confirmation)"""
+    if confirmation != "CONFIRM_PROMOTE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_PROMOTE'")
+    
+    try:
+        user = await users_collection.find_one({"_id": ObjectId(user_id)})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        if user.get("is_admin", False):
+            raise HTTPException(status_code=400, detail="User is already an admin")
+        
+        result = await users_collection.update_one(
+            {"_id": ObjectId(user_id)},
+            {
+                "$set": {
+                    "is_admin": True,
+                    "promoted_by": admin,
+                    "promoted_at": datetime.now(timezone.utc)
+                }
+            }
+        )
+        
+        return {
+            "message": "User promoted to admin successfully",
+            "promoted_user": user["email"]
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error promoting user: {e}")
+        raise HTTPException(status_code=500, detail="Error promoting user")
+
+@router.post("/users/{user_id}/demote-admin")
+async def admin_demote_user(
+    user_id: str,
+    confirmation: str = Query(..., description="Must be 'CONFIRM_DEMOTE' to proceed"),
+    admin: str = Depends(get_current_admin)
+):
+    """Demote admin to regular user (requires confirmation)"""
+    if confirmation != "CONFIRM_DEMOTE":
+        raise HTTPException(status_code=400, detail="Invalid confirmation. Must provide 'CONFIRM_DEMOTE'")
+    
+    try:
+        user = await users_collection.find_one({"_id": ObjectId(user_id)})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        if not user.get("is_admin", False):
+            raise HTTPException(status_code=400, detail="User is not an admin")
+        
+        # Prevent self-demotion
+        if user["email"] == admin:
+            raise HTTPException(status_code=403, detail="Cannot demote yourself")
+        
+        result = await users_collection.update_one(
+            {"_id": ObjectId(user_id)},
+            {
+                "$set": {"is_admin": False},
+                "$unset": {"promoted_by": "", "promoted_at": ""}
+            }
+        )
+        
+        return {
+            "message": "Admin demoted to regular user successfully",
+            "demoted_user": user["email"]
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error demoting admin: {e}")
+        raise HTTPException(status_code=500, detail="Error demoting admin")
