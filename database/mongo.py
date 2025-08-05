@@ -15,6 +15,7 @@ carts_collection = db["cart"]
 orders_collection = db["orders"]
 metrics_collection = db["post_metrics"]      
 snapshots_collection = db["snapshots"]
+notifications_collection = db["notifications"]
 
 
 async def _ensure_indexes():

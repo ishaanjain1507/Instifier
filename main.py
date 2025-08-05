@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from api.auth import router as auth_router
 from api.cart import router as cart_router
 from api.endpoints import router as creators_router
-from api.admin import router as admin_router
+from api.admin import admin_routers  # Import all modular admin routers
 from api.dashboard import router as dashboard_router
 from api.image_proxy import router as image_proxy_router, cleanup_images_forever
 from api.metrics import router as metrics_router
@@ -62,7 +62,11 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(cart_router)
 app.include_router(creators_router, prefix="/creators", tags=["Creators"])
-app.include_router(admin_router, prefix="/admin", tags=["Admin"])
+
+# Register all modular admin routers
+for admin_router in admin_routers:
+    app.include_router(admin_router)
+
 app.include_router(dashboard_router, tags=["Dashboard"])
 app.include_router(image_proxy_router, prefix="/images", tags=["Images"])
 app.include_router(metrics_router, tags=["Metrics"])
