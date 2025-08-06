@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "main.py",
+      "use": "@vercel/python",
+      "config": {
+        "maxLambdaSize": "15mb"
+      }
+    },
+    {
+      "src": "frontend-instifier/package.json",
+      "use": "@vercel/next"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "/main.py"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/frontend-instifier/$1"
+    }
+  ],
+  "env": {
+    "MONGO_URI": "@mongo_uri",
+    "SECRET_KEY": "@secret_key",
+    "IG_LOGIN_USERNAME": "@ig_username",
+    "IG_LOGIN_PASSWORD": "@ig_password"
+  },
+  "functions": {
+    "main.py": {
+      "maxDuration": 10
+    }
+  }
+}

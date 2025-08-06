@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Query, File, UploadFile, Path
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from database.mongo import creators_collection
-from scraper import scrape_profile
+from scraper.lightweight_core import scrape_profile  # Use lightweight scraper
 from datetime import datetime, timezone
 from typing import Optional, List
 from io import BytesIO

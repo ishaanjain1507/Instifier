@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+pymongo>=4.0.0
+python-dotenv
+playwright
+httpx
+openpyxl
+pandas
+python-multipart
+passlib[bcrypt]
+python-jose
+email-validator>=2.0
+authlib
+motor
+aiohttp
+requests
+aiofiles

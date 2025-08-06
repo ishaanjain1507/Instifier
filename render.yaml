@@ -1,0 +1,31 @@
+# Render.com deployment configuration
+# Create this file as render.yaml
+
+services:
+  - type: web
+    name: instifier-backend
+    env: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
+
+  - type: web
+    name: instifier-frontend
+    env: node
+    plan: starter
+    buildCommand: cd frontend-instifier && npm ci && npm run build
+    startCommand: cd frontend-instifier && npm start
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://instifier-backend.onrender.com
+
+databases:
+  - name: instifier-db
+    plan: starter

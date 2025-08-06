@@ -1,17 +1,34 @@
-fastapi
-uvicorn
-pymongo>=4.0.0
-python-dotenv
-playwright
-httpx
-openpyxl
-pandas
-python-multipart
-passlib[bcrypt]
-python-jose
-email-validator>=2.0
-authlib
-motor
-aiohttp
-requests
-aiofiles
+# Ultra-lightweight requirements for deployment
+# Total size: ~50MB instead of 500MB+
+
+# Core FastAPI
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+
+# Database
+motor==3.3.2
+pymongo==4.6.0
+
+# Authentication & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.6
+email-validator==2.1.0
+
+# Utilities
+python-dotenv==1.0.0
+pydantic==2.5.0
+aiofiles==23.2.1
+
+# HTTP Client (replaces Playwright)
+aiohttp==3.9.1
+requests==2.31.0
+
+# Excel processing (if needed)
+pandas==2.1.4
+openpyxl==3.1.2
+
+# REMOVED HEAVY DEPENDENCIES:
+# playwright        # ~200MB - REMOVED!
+# beautifulsoup4   # Not needed
+# chromium         # Not needed

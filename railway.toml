@@ -1,13 +1,18 @@
+# Railway.toml - Ultra lightweight deployment
 [build]
-builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile.production"
+builder = "NIXPACKS"  # No Docker needed!
 
 [deploy]
 healthcheckPath = "/health"
-healthcheckTimeout = 300
+healthcheckTimeout = 100
 restartPolicyType = "ON_FAILURE"
 numReplicas = 1
 
 [environments.production]
-NODE_ENV = "production"
+PYTHONPATH = "/app"
+PORT = "8000"
 ENVIRONMENT = "production"
+
+# Build settings for small scale
+[build.env]
+NIXPACKS_PYTHON_VERSION = "3.11"

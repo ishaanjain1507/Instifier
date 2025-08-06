@@ -17,14 +17,13 @@ from api.image_proxy import router as image_proxy_router, cleanup_images_forever
 from api.metrics import router as metrics_router
 from api.notifications import router as notifications_router
 from session_manager import refresh_instagram_session
-from scraper.snapshot import run_minute_snapshots
+from scraper.lightweight_core import cleanup_scraper
+# from scraper.snapshot import run_minute_snapshots  # Disabled for lightweight version
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-# Fix for Playwright on Windows
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+# No more Playwright dependencies needed!
 
 
 @asynccontextmanager
@@ -46,14 +45,14 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(cleanup_images_forever())
     logger.info("Image-cache cleanup task started.")
 
-    # 3) Start snapshot loop (every 600 seconds = 10 minutes)
-    asyncio.create_task(run_minute_snapshots(interval_seconds=600))
-    logger.info("Snapshot scheduler started (interval_seconds=600).")
+    # 3) Lightweight version - no heavy background tasks
+    logger.info("Lightweight deployment mode - background tasks minimized.")
     
     yield
     
-    # Shutdown (if needed)
-    logger.info("Application shutdown.")
+    # Shutdown cleanup
+    await cleanup_scraper()
+    logger.info("Application shutdown - cleaned up lightweight scraper.")
 
 
 app = FastAPI(lifespan=lifespan)
